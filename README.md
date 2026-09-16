@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | `doubao-gateway` | 豆包网页版 | Chat Completions | `8787` | `doubao-web` |
 | `deepseek-gateway` | DeepSeek 网页版 | Chat Completions / Responses | `8788` | `deepseek-web` |
+| `kimi-gateway` | Kimi 网页版 | Chat Completions / Responses | `8789` | `kimi-web` |
 | `workbuddy-bridge` | WorkBuddy CLI | Responses | `18088` | `dsv4.1flash`、`glmv5.3flash` |
 
 ## 共同思路
@@ -20,6 +21,9 @@
 
 Cookie 与令牌始终留在容器内的浏览器配置目录里，不会被导出。
 
+其中 Kimi 走 Connect RPC（protobuf over HTTP），响应为 5 字节信封头加 JSON 载荷；
+网关在页面上下文内旁路留存原始响应字节，不解析也不复制鉴权头。
+
 ## 快速开始
 
 每个子目录都有自己的 README，按需进入对应目录执行即可。
@@ -27,6 +31,7 @@ Cookie 与令牌始终留在容器内的浏览器配置目录里，不会被导�
 ```sh
 cd doubao-gateway   && docker compose up -d --build
 cd deepseek-gateway && cp .env.example .env && docker compose up -d --build
+cd kimi-gateway     && cp .env.example .env && docker compose up -d --build
 cd workbuddy-bridge && docker compose up -d --build
 ```
 
@@ -42,6 +47,7 @@ cd workbuddy-bridge && docker compose up -d --build
 web-llm-gateways/
 ├── doubao-gateway/     # 豆包网页版网关
 ├── deepseek-gateway/   # DeepSeek 网页版网关
+├── kimi-gateway/       # Kimi 网页版网关
 └── workbuddy-bridge/   # WorkBuddy CLI 到 Responses API 的桥接
 ```
 
