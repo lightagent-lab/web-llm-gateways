@@ -122,7 +122,8 @@ async function ask(prompt, onDelta) {
     if (await composer.evaluate(node => node.tagName === 'TEXTAREA').catch(() => false)) {
       await composer.fill(prompt);
     } else {
-      await composer.pressSequentially(prompt, {delay: 1});
+    // 内容较多时逐字输入可能超过默认 30s 超时，这里用局部超时放宽到 90s。
+    await composer.pressSequentially(prompt, {delay: 1, timeout: 90000});
     }
     await page.keyboard.press('Enter');
 
