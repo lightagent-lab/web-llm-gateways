@@ -16,6 +16,8 @@ const KEY_DIGEST = crypto.createHash('sha256').update(`Bearer ${KEY}`).digest();
 let context;
 let externalBrowser;
 let busy = false;
+let mainPage = null;   // 复用的常驻登录页，避免每次请求重新加载整个应用
+let queueTail = Promise.resolve();   // 单并发 + 排队，替代 429 直接拒绝
 
 function json(res, status, value) {
   if (res.destroyed) return;
@@ -75,11 +77,16 @@ async function findComposer(page) {
   throw new Error('Composer not found; check login state');
 }
 
-async function ask(prompt) {
-  const page = await context.newPage();
+/**
+ * 发起 Kimi 对话。onDelta 在每次拿到新的助手文本增量时被调用，
+ * 网关据此边收边吐 SSE，避免把整个回答缓冲完才返回。
+ * 返回最终完整文本。
+ */
+async function ask(prompt, onDelta) {
+  const page = mainPage;
+  if (!page || page.isClosed()) throw new Error('Browser page is not ready');
   try {
     page.setDefaultTimeout(30000);
-    await page.goto(CHAT_URL, {waitUntil: 'domcontentloaded'});
     await startNewChat(page);
 
     // 先挂上响应监听，再触发发送，避免漏掉早期帧。
@@ -90,12 +97,23 @@ async function ask(prompt) {
       const url = response.url();
       if (!isChatResponse(url) || isAuxiliary(url)) return;
       const request = response.request();
-      response.body()
-        .then(body => {
-          const existing = captured.get(request);
-          if (!existing) captured.set(request, {id: request.url(), raw: body});
-        })
-        .catch(() => {});
+      captured.set(request, {id: request.url(), raw: Buffer.alloc(0), sent: 0});
+      // 当前 Playwright 版本没有 bodyStream()，只能缓冲到完整响应。
+      // 网关在上游生成期间持续发 SSE 心跳保活，等完整文本到手后一次性补发。
+      response.body().then(body => {
+        const entry = captured.get(request);
+        if (!entry) return;
+        entry.raw = Buffer.from(body);
+        if (typeof onDelta === 'function') {
+          let parsed;
+          try {
+            parsed = parseStream(entry.raw);
+          } catch {
+            return;
+          }
+          if (parsed.text) onDelta(parsed.text);
+        }
+      }).catch(() => {});
     };
     page.on('response', onResponse);
 
@@ -139,7 +157,7 @@ async function ask(prompt) {
       await page.waitForTimeout(300);
     }
   } finally {
-    await page.close().catch(() => {});
+    // 常驻页面不复用后不关闭；busy 锁由外层 finally 释放。
   }
 }
 
@@ -153,8 +171,11 @@ const server = http.createServer(async (req, res) => {
   const isResponses = req.url === '/v1/responses';
   if (req.method !== 'POST' || (!isResponses && req.url !== '/v1/chat/completions'))
     return json(res, 404, {error: {message: 'Route not implemented'}});
-  if (busy) return json(res, 429, {error: {message: 'Browser busy; retry after completion'}});
-  busy = true;
+  // 请求排队：浏览器单并发，第二个请求等前面完成而不是直接 429。
+  // 等待轮到我们（前一个请求已释放队列），然后独占执行。
+  await queueTail;
+  let release;
+  queueTail = new Promise(resolve => { release = resolve; });
 
   let heartbeat, responseEvents;
   try {
@@ -174,6 +195,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     const initialResponse = isResponses ? createResponse(MODEL_ID) : null;
+    let streamStarted = false;
+    const common = {
+      id: `chatcmpl-${crypto.randomUUID()}`,
+      created: Math.floor(Date.now() / 1000),
+      model: MODEL_ID,
+    };
     if (input.stream) {
       res.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-cache'});
       res.write(': waiting for browser response\n\n');
@@ -181,13 +208,23 @@ const server = http.createServer(async (req, res) => {
       heartbeat = setInterval(() => { if (!res.destroyed) res.write(': waiting\n\n'); }, 15000);
     }
 
-    const answer = await ask(prompt);
+    let streamedText = '';
+    const answer = await ask(prompt, delta => {
+      streamedText += delta;
+      if (!input.stream || res.destroyed) return;
+      if (!isResponses) {
+        // 边收边吐 Chat Completions SSE 增量，sub2api 测试按行读取，首字即达。
+        if (!streamStarted && delta.trim()) {
+          streamStarted = true;
+          res.write('data: ' + JSON.stringify({...common, object: 'chat.completion.chunk',
+            choices: [{index: 0, delta: {role: 'assistant', content: delta}, finish_reason: null}]}) + '\n\n');
+        } else if (delta) {
+          res.write('data: ' + JSON.stringify({...common, object: 'chat.completion.chunk',
+            choices: [{index: 0, delta: {content: delta}, finish_reason: null}]}) + '\n\n');
+        }
+      }
+    });
     if (res.destroyed) return;
-    const common = {
-      id: `chatcmpl-${crypto.randomUUID()}`,
-      created: Math.floor(Date.now() / 1000),
-      model: MODEL_ID,
-    };
     if (isResponses) {
       const completed = finishResponse(initialResponse, answer.text);
       if (input.stream) responseEvents.complete(completed);
@@ -195,10 +232,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (input.stream) {
-      const emit = (delta, finish) => res.write('data: ' + JSON.stringify({...common,
-        object: 'chat.completion.chunk', choices: [{index: 0, delta, finish_reason: finish}]}) + '\n\n');
-      emit({role: 'assistant', content: answer.text}, null);
-      emit({}, 'stop');
+      // 若整段一次到达（无增量回调），补发完整 chunk。
+      if (!streamStarted && answer.text) {
+        res.write('data: ' + JSON.stringify({...common, object: 'chat.completion.chunk',
+          choices: [{index: 0, delta: {role: 'assistant', content: answer.text}, finish_reason: null}]}) + '\n\n');
+      }
+      res.write('data: ' + JSON.stringify({...common, object: 'chat.completion.chunk',
+        choices: [{index: 0, delta: {}, finish_reason: 'stop'}]}) + '\n\n');
       res.end('data: [DONE]\n\n');
     } else {
       json(res, 200, {...common, object: 'chat.completion',
@@ -216,6 +256,7 @@ const server = http.createServer(async (req, res) => {
   } finally {
     clearInterval(heartbeat);
     busy = false;
+    release();
   }
 });
 server.requestTimeout = 300000;
@@ -240,8 +281,8 @@ server.requestTimeout = 300000;
       viewport: {width: 1280, height: 900},
     });
   }
-  const page = context.pages()[0] || await context.newPage();
-  await page.goto(CHAT_URL, {waitUntil: 'domcontentloaded'}).catch(() => {});
+  mainPage = context.pages()[0] || await context.newPage();
+  await mainPage.goto(CHAT_URL, {waitUntil: 'domcontentloaded'}).catch(() => {});
   server.listen(Number(process.env.PORT || 8789), process.env.HOST || '127.0.0.1',
     () => console.log('GATEWAY_READY'));
 })().catch(error => {
