@@ -2,7 +2,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const {parseStream, promptFrom} = require('./protocol.cjs');
 const {responsesPrompt, createResponse, finishResponse, eventStream} = require('./responses.cjs');
-const {CAPTURE_SCRIPT} = require('./inject.cjs');
+const {isChatResponse} = require('./capture.cjs');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 
 const KEY = process.env.GATEWAY_KEY;
@@ -28,14 +28,35 @@ function authorized(req) {
   return given.length === KEY_DIGEST.length && crypto.timingSafeEqual(KEY_DIGEST, given);
 }
 
-async function waitForCapture(page, deadline) {
-  for (;;) {
-    const state = await page.evaluate(() => window.__kimiCapture);
-    if (state?.error) throw new Error(`Capture failed: ${state.error}`);
-    if (state?.done && state.size > 0) return Buffer.from(state.parts.join(''), 'base64');
-    if (Date.now() > deadline) throw new Error('Timed out waiting for upstream stream');
-    await new Promise(resolve => setTimeout(resolve, 400));
+/** 需要跳过的辅助请求，避免把建会话/流订阅当成一轮问答。 */
+const SKIP_METHODS = ['KimiPlusService', 'ConfigService', 'ListFeeds', 'UserService',
+  'SubscribeMessageStream', 'ListMessages'];
+
+function isAuxiliary(url) {
+  const value = String(url);
+  return SKIP_METHODS.some(method => value.includes(method));
+}
+
+/**
+ * 尝试开一个全新会话，避免复用上次的对话上下文。
+ * 找不到入口时保持当前页面继续，不阻断请求。
+ */
+async function startNewChat(page) {
+  const controls = [
+    page.locator('a[href="/chat"]').first(),
+    page.getByRole('button', {name: /新建|新对话|发起新对话|New chat/i}).first(),
+    page.locator('[data-testid*="new-chat" i]').first(),
+    page.locator('[class*="new-chat" i]').first(),
+  ];
+  for (const control of controls) {
+    try {
+      await control.waitFor({state: 'visible', timeout: 4000});
+      await control.click();
+      await page.waitForTimeout(1500);
+      return true;
+    } catch { /* 尝试下一个 */ }
   }
+  return false;
 }
 
 /** 找到输入框：优先可编辑区域，其次 role=textbox。 */
@@ -59,7 +80,25 @@ async function ask(prompt) {
   try {
     page.setDefaultTimeout(30000);
     await page.goto(CHAT_URL, {waitUntil: 'domcontentloaded'});
-    await page.evaluate(() => { window.__kimiCapture = null; });
+    await startNewChat(page);
+
+    // 先挂上响应监听，再触发发送，避免漏掉早期帧。
+    // 用 Playwright 原生捕获而不是注入脚本：注入会与前端自身的读取器
+    // 争抢同一条流，导致上游连接被提前关闭。
+    const captured = new Map();   // request -> {id, raw}
+    const onResponse = response => {
+      const url = response.url();
+      if (!isChatResponse(url) || isAuxiliary(url)) return;
+      const request = response.request();
+      response.body()
+        .then(body => {
+          const existing = captured.get(request);
+          if (!existing) captured.set(request, {id: request.url(), raw: body});
+        })
+        .catch(() => {});
+    };
+    page.on('response', onResponse);
+
     const composer = await findComposer(page);
     await composer.click();
     if (await composer.evaluate(node => node.tagName === 'TEXTAREA').catch(() => false)) {
@@ -68,8 +107,37 @@ async function ask(prompt) {
       await composer.pressSequentially(prompt, {delay: 1});
     }
     await page.keyboard.press('Enter');
-    const raw = await waitForCapture(page, Date.now() + REQUEST_TIMEOUT);
-    return parseStream(raw);
+
+    const deadline = Date.now() + REQUEST_TIMEOUT;
+    for (;;) {
+      for (const entry of captured.values()) {
+        let parsed;
+        try {
+          parsed = parseStream(entry.raw, {tolerateTruncatedTail: true});
+        } catch {
+          continue;   // 流还在写入，等下一轮
+        }
+        if (parsed.text) {
+          if (process.env.KIMI_DUMP_CAPTURE === '1') {
+            try { require('node:fs').writeFileSync('/tmp/kimi-last-capture.bin', entry.raw); } catch {}
+          }
+          return parsed;
+        }
+      }
+      if (Date.now() > deadline) {
+        // 超时前再严格解析一次，把真实原因暴露出来。
+        for (const entry of captured.values()) {
+          try {
+            const final = parseStream(entry.raw);
+            if (final.text) return final;
+          } catch (error) {
+            throw new Error(error.message);
+          }
+        }
+        throw new Error(captured.size ? 'No text answer returned' : 'Chat request not observed');
+      }
+      await page.waitForTimeout(300);
+    }
   } finally {
     await page.close().catch(() => {});
   }
@@ -158,15 +226,20 @@ server.requestTimeout = 300000;
     externalBrowser = await chromium.connectOverCDP(endpoint, {timeout: 60000});
     context = externalBrowser.contexts()[0];
   } else {
+    const launchArgs = ['--disable-dev-shm-usage'];
+    // 仅在显式开启时暴露 CDP 端口，便于排查页面选择器。
+    if (process.env.KIMI_CDP_PORT) {
+      launchArgs.push('--remote-debugging-address=127.0.0.1',
+                      `--remote-debugging-port=${process.env.KIMI_CDP_PORT}`);
+    }
     context = await chromium.launchPersistentContext(process.env.PROFILE_DIR || '/data/profile', {
       headless: false,
       locale: 'zh-CN',
       chromiumSandbox: process.env.CHROMIUM_SANDBOX !== '0',
-      args: ['--disable-dev-shm-usage'],
+      args: launchArgs,
       viewport: {width: 1280, height: 900},
     });
   }
-  await context.addInitScript(CAPTURE_SCRIPT);
   const page = context.pages()[0] || await context.newPage();
   await page.goto(CHAT_URL, {waitUntil: 'domcontentloaded'}).catch(() => {});
   server.listen(Number(process.env.PORT || 8789), process.env.HOST || '127.0.0.1',

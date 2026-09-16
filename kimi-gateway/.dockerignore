@@ -3,5 +3,5 @@
 !server.cjs
 !protocol.cjs
 !responses.cjs
-!inject.cjs
+!capture.cjs
 !entrypoint.sh

@@ -13,6 +13,10 @@ services:
       PORT: 8789
       # 单用途隔离浏览器容器，未挂载宿主机目录。
       CHROMIUM_SANDBOX: "0"
+    # 透传 .env 中的可选调优项，例如 KIMI_MODEL_ID、KIMI_DUMP_CAPTURE。
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - kimi-profile:/data
     ports:
@@ -22,10 +26,12 @@ services:
     networks:
       - llm-gateway
 
+# 与 Sub2API 互通时复用其已有网络；独立部署先执行：
+#   docker network create llm-gateway
 networks:
   llm-gateway:
+    external: true
     name: ${GATEWAY_NETWORK:-llm-gateway}
-    driver: bridge
 
 volumes:
   kimi-profile:

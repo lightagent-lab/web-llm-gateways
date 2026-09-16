@@ -15,13 +15,18 @@ POST /apiv2/kimi.gateway.chat.v1.ChatService/Chat
 思考过程位于 `block.think.content`，网关默认只保留最终答复。
 
 鉴权头（`x-msh-*`、session、shield data 等）由前端应用自行生成，网关**不解析也不复制**这些头，
-而是在页面上下文内旁路留存 Chat 调用的原始响应字节，再交给 Node 侧解析。
+而是用 Playwright 的响应监听直接拿 Chat 调用的原始响应字节，再交给 Node 侧解析。
+
+> 采集方式刻意不使用页面注入：注入脚本会与前端自身的流读取器争抢同一条
+> ReadableStream，导致上游连接被提前关闭、助手文本帧永远不出现。
+> 改用框架原生捕获后，前端逻辑不受影响。
 
 ## 部署
 
 ```sh
 cp .env.example .env
 openssl rand -hex 32   # 生成密钥写进 .env 的 GATEWAY_KEY
+docker network create llm-gateway   # 独立部署时创建；接入 Sub2API 则填其网络名
 docker compose up -d --build
 docker compose logs --tail=60
 ```
@@ -86,5 +91,6 @@ API Key：GATEWAY_KEY 的值
 - 只支持文本，工具调用与多模态一律拒绝。
 - 每次请求新建页面；网页端会话历史由 Kimi 保留，传入的多轮消息会拼成文本记录，而非原生角色。
 - 流式模式在拿到完整上游结果后输出 SSE，不是逐 token 实时。
+- 首轮请求包含前端初始化调用，耗时较长；实际回答通常需要 30-90 秒。
 - 依赖网页前端结构，Kimi 改版后需要同步更新选择器与解析逻辑。
 - 凭据只存在浏览器配置目录内。
