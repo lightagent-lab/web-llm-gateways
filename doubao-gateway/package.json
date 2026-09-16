@@ -1,0 +1,9 @@
+{
+  "name": "doubao-web-gateway",
+  "private": true,
+  "version": "1.0.0",
+  "description": "OpenAI Chat Completions adapter backed by a persistent Doubao Chromium session",
+  "dependencies": {
+    "playwright-core": "1.45.3"
+  }
+}

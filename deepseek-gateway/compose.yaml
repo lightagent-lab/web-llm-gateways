@@ -1,0 +1,31 @@
+services:
+  deepseek-gateway:
+    build: .
+    hostname: deepseek-gateway
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    tmpfs:
+      - /tmp
+    environment:
+      GATEWAY_KEY: ${GATEWAY_KEY:?请先在 .env 中设置 GATEWAY_KEY}
+      HOST: 0.0.0.0
+      PORT: 8788
+      # 单用途隔离浏览器容器，未挂载宿主机目录。
+      CHROMIUM_SANDBOX: "0"
+    volumes:
+      - deepseek-profile:/data
+    ports:
+      # 只发布到宿主机回环地址，不要暴露到公网。
+      - "127.0.0.1:8788:8788"
+      - "127.0.0.1:6081:6080"
+    networks:
+      - llm-gateway
+
+networks:
+  llm-gateway:
+    name: ${GATEWAY_NETWORK:-llm-gateway}
+    driver: bridge
+
+volumes:
+  deepseek-profile:

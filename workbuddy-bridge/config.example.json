@@ -1,0 +1,23 @@
+{
+  "host": "0.0.0.0",
+  "port": 18088,
+  "api_key": "change-me-to-a-random-bridge-key",
+  "node": "/usr/local/bin/node",
+  "cli_path": "/app/codebuddy-headless.js",
+  "workbuddy_config_dir": "/home/workbuddy/.workbuddy",
+  "product_config_path": "/app/product.json",
+  "models": [
+    "dsv4.1flash",
+    "glmv5.3flash"
+  ],
+  "model_map": {
+    "dsv4.1flash": "deepseek-v4.1-flash",
+    "glmv5.3flash": "glm-5.3-flash"
+  },
+  "minimum_upstream_output_tokens": {
+    "glm-5.3-flash": 512
+  },
+  "concurrency": 1,
+  "request_timeout": 180,
+  "max_turns": 8
+}

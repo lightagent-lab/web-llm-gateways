@@ -1,0 +1,7 @@
+{
+  "name": "deepseek-web-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {"start": "node server.cjs", "test": "node --test test.cjs"},
+  "dependencies": {"playwright-core": "1.62.1"}
+}

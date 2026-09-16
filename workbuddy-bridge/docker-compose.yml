@@ -1,0 +1,16 @@
+services:
+  workbuddy-bridge:
+    build: .
+    image: workbuddy-bridge:local
+    container_name: workbuddy-bridge
+    restart: unless-stopped
+    environment:
+      HOME: /home/workbuddy
+    volumes:
+      - workbuddy-home:/home/workbuddy
+    ports:
+      # 只发布到宿主机回环地址，对外访问请通过反向代理并保留鉴权。
+      - "127.0.0.1:18088:18088"
+
+volumes:
+  workbuddy-home:

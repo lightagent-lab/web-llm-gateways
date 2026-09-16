@@ -1,0 +1,6 @@
+*
+!package.json
+!server.cjs
+!protocol.cjs
+!responses.cjs
+!entrypoint.sh

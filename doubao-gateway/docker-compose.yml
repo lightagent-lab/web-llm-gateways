@@ -1,0 +1,31 @@
+services:
+  doubao-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: doubao-gateway:local
+    container_name: doubao-gateway
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    environment:
+      DOUBAO_PROFILE_DIR: /opt/doubao-profile
+      DOUBAO_CDP_URL: http://127.0.0.1:9222
+      DOUBAO_GATEWAY_HOST: 0.0.0.0
+      DOUBAO_GATEWAY_PORT: 8787
+      DOUBAO_MODEL_ID: doubao-web
+      DOUBAO_START_URL: https://www.doubao.com/
+    ports:
+      # 只发布到宿主机回环地址，不要暴露到公网。
+      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:9222:9222"
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - /opt/doubao-profile:/opt/doubao-profile
+    networks:
+      - llm-gateway
+
+networks:
+  llm-gateway:
+    name: ${GATEWAY_NETWORK:-llm-gateway}
+    driver: bridge
