@@ -2,11 +2,12 @@
 
 把「网页版大模型」包装成标准 OpenAI 兼容接口的三件套，方便接入自建中转、客户端或自动化脚本。
 
-三个子项目相互独立，可单独部署：
+各子项目相互独立，可单独部署（`doubao-gateway-rs` 是豆包网关的可选 Rust 实现）：
 
 | 子项目 | 上游 | 对外协议 | 默认端口 | 模型名 |
 | --- | --- | --- | --- | --- |
 | `doubao-gateway` | 豆包网页版 | Chat Completions | `8787` | `doubao-web` |
+| `doubao-gateway-rs` | 豆包网页版（Rust，可选） | OpenAI Chat Completions / Responses、Anthropic Messages | `8787`（compose 宿主机默认 `18787`） | `doubao-web`（默认宽松接受任意模型别名） |
 | `deepseek-gateway` | DeepSeek 网页版 | Chat Completions / Responses | `8788` | `deepseek-web` |
 | `kimi-gateway` | Kimi 网页版 | Chat Completions / Responses | `8789` | `kimi-web` |
 | `workbuddy-bridge` | WorkBuddy CLI | Responses | `18088` | `dsv4.1flash`、`glmv5.3flash` |
@@ -30,6 +31,8 @@ Cookie 与令牌始终留在容器内的浏览器配置目录里，不会被导�
 
 ```sh
 cd doubao-gateway   && docker compose up -d --build
+# 可选：Rust 版豆包网关（与原版并存时宿主机默认映射 18787）
+# cd doubao-gateway-rs && cp .env.example .env && docker compose up -d --build
 cd deepseek-gateway && cp .env.example .env && docker compose up -d --build
 cd kimi-gateway     && cp .env.example .env && docker compose up -d --build
 cd workbuddy-bridge && docker compose up -d --build
@@ -46,6 +49,7 @@ cd workbuddy-bridge && docker compose up -d --build
 ```text
 web-llm-gateways/
 ├── doubao-gateway/     # 豆包网页版网关
+├── doubao-gateway-rs/  # 豆包网页版网关的 Rust 实现（真流式、有界并发池，可选）
 ├── deepseek-gateway/   # DeepSeek 网页版网关
 ├── kimi-gateway/       # Kimi 网页版网关
 └── workbuddy-bridge/   # WorkBuddy CLI 到 Responses API 的桥接
@@ -53,8 +57,8 @@ web-llm-gateways/
 
 ## 限制
 
-- 全部为单并发设计，同时请求返回 429。
-- 仅支持文本对话，不支持工具调用、附件、图片、视频。
+- 原版子目录均为单并发设计（`doubao-gateway` 为全局串行队列，其余忙时返回 429）；`doubao-gateway-rs` 默认 2 路并发、有界队列，可通过 `DOUBAO_MAX_CONCURRENCY` / `DOUBAO_BUSY_MODE` 调整。
+- `doubao-gateway-rs` 支持图片、文档、音频、代码文本附件输入（OpenAI `image_url`/`file`、Responses `input_image`/`input_file`、Anthropic `image`/`document`），其余子项目仅支持文本对话；均不输出原生 `tool_calls` 工具调用（`tools` 仅展平为文本），不支持视频。
 - 依赖上游网页前端结构，对方改版后适配层需要同步更新。
 - `workbuddy-bridge` 需要自行准备第三方 CLI 产物，本仓库不包含。
 

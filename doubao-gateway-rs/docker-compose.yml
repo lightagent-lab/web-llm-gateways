@@ -1,0 +1,53 @@
+services:
+  doubao-gateway-rs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: doubao-gateway-rs:local
+    container_name: ${CONTAINER_NAME:-doubao-gateway-rs}
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    environment:
+      DOUBAO_PROFILE_DIR: /opt/doubao-profile
+      DOUBAO_CDP_URL: http://127.0.0.1:9222
+      DOUBAO_GATEWAY_HOST: 0.0.0.0
+      DOUBAO_GATEWAY_PORT: 8787
+      DOUBAO_MODEL_ID: ${DOUBAO_MODEL_ID:-doubao-web}
+      DOUBAO_MODEL_STRICT: ${DOUBAO_MODEL_STRICT:-false}
+      DOUBAO_MODEL_ALIASES: ${DOUBAO_MODEL_ALIASES:-}
+      DOUBAO_START_URL: ${DOUBAO_START_URL:-https://www.doubao.com/}
+      GATEWAY_KEY: ${GATEWAY_KEY:-}
+      DOUBAO_MAX_CONCURRENCY: ${DOUBAO_MAX_CONCURRENCY:-2}
+      DOUBAO_QUEUE_CAPACITY: ${DOUBAO_QUEUE_CAPACITY:-32}
+      DOUBAO_QUEUE_TIMEOUT_SECS: ${DOUBAO_QUEUE_TIMEOUT_SECS:-180}
+      DOUBAO_BUSY_MODE: ${DOUBAO_BUSY_MODE:-queue}
+      DOUBAO_FRESH_CONVERSATION: ${DOUBAO_FRESH_CONVERSATION:-true}
+      DOUBAO_REQUEST_TIMEOUT_MS: ${DOUBAO_REQUEST_TIMEOUT_MS:-180000}
+      DOUBAO_SUBMIT_TIMEOUT_MS: ${DOUBAO_SUBMIT_TIMEOUT_MS:-15000}
+      DOUBAO_RATE_LIMIT_BACKOFF_MS: ${DOUBAO_RATE_LIMIT_BACKOFF_MS:-30000}
+      DOUBAO_MIN_SUBMIT_INTERVAL_MS: ${DOUBAO_MIN_SUBMIT_INTERVAL_MS:-1800}
+      DOUBAO_MAX_BODY_BYTES: ${DOUBAO_MAX_BODY_BYTES:-67108864}
+      DOUBAO_ATTACHMENT_TIMEOUT_MS: ${DOUBAO_ATTACHMENT_TIMEOUT_MS:-90000}
+      DOUBAO_ATTACHMENT_FETCH_TIMEOUT_MS: ${DOUBAO_ATTACHMENT_FETCH_TIMEOUT_MS:-30000}
+      DOUBAO_MAX_ATTACHMENTS: ${DOUBAO_MAX_ATTACHMENTS:-10}
+      DOUBAO_MAX_ATTACHMENT_BYTES: ${DOUBAO_MAX_ATTACHMENT_BYTES:-104857600}
+      DOUBAO_MAX_IMAGE_BYTES: ${DOUBAO_MAX_IMAGE_BYTES:-20971520}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      # 只发布到宿主机回环地址；默认端口避开原版 doubao-gateway，方便并存对比。
+      - "127.0.0.1:${GATEWAY_PORT:-18787}:8787"
+      - "127.0.0.1:${CDP_PORT:-19222}:9222"
+      - "127.0.0.1:${NOVNC_PORT:-16080}:6080"
+    volumes:
+      # 与原版共用同一个 Chromium profile 时不要同时运行两个容器，避免 profile 锁冲突。
+      - ${DOUBAO_PROFILE_HOST_DIR:-/opt/doubao-profile}:/opt/doubao-profile
+    networks:
+      llm-gateway:
+        aliases:
+          - ${DOUBAO_NETWORK_ALIAS:-doubao-gateway-rs}
+
+networks:
+  llm-gateway:
+    name: ${GATEWAY_NETWORK:-llm-gateway}
+    driver: bridge

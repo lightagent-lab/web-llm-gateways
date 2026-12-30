@@ -1,0 +1,57 @@
+{
+  "original": {
+    "label": "Original Node gateway.cjs (unmodified)",
+    "modelsAvgMs": 0.28,
+    "chatStream": {
+      "ttftMedianMs": 2193,
+      "totalMedianMs": 2193,
+      "spanMedianMs": 0,
+      "contentDeltas": 1,
+      "exactTextMatch": true
+    },
+    "nonStream": {
+      "avgMs": 2178,
+      "exactTextMatch": true
+    },
+    "responsesStream": {
+      "status": 200,
+      "ttftMedianMs": 2196,
+      "totalMedianMs": 2196,
+      "contentDeltas": 1
+    },
+    "concurrency4": {
+      "wallMs": 8762,
+      "browserMaxInflight": 1,
+      "allExactMatch": true
+    },
+    "rssIdleMb": 82.7
+  },
+  "rustBootMs": 140,
+  "rust": {
+    "label": "Rust doubao-gateway-rs (release binary, max_concurrency=2)",
+    "modelsAvgMs": 0.32,
+    "chatStream": {
+      "ttftMedianMs": 275,
+      "totalMedianMs": 1957,
+      "spanMedianMs": 1535,
+      "contentDeltas": 11,
+      "exactTextMatch": true
+    },
+    "nonStream": {
+      "avgMs": 1960,
+      "exactTextMatch": true
+    },
+    "responsesStream": {
+      "status": 200,
+      "ttftMedianMs": 276,
+      "totalMedianMs": 1963,
+      "contentDeltas": 11
+    },
+    "concurrency4": {
+      "wallMs": 3927,
+      "browserMaxInflight": 4,
+      "allExactMatch": true
+    },
+    "rssIdleMb": 9.9
+  }
+}
